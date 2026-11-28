@@ -14,7 +14,10 @@ import { answerRequest, findSession, runTurn } from '../../agent/index.js';
 export async function handleAppMentioned({ client, context, event }) {
   const channelId = event.channel;
   const userId = /** @type {string} */ (context.userId);
-  const text = (event.text ?? '').replaceAll(`<@${context.botUserId}>`, '').trim();
+  const files = Array.isArray(event.files) ? event.files : [];
+  const text =
+    (event.text ?? '').replaceAll(`<@${context.botUserId}>`, '').trim() ||
+    (files.length > 0 ? `(attachment: ${files.map((f) => f.name ?? f.id ?? 'file').join(', ')})` : '');
 
   const session = await findSession(client, channelId);
   if (session !== null) {
