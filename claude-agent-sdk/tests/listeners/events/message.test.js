@@ -60,6 +60,33 @@ describe('handleMessage', () => {
     assert.strictEqual(startRun.mock.calls[0].arguments[1], '<@U123>: why does this fail?\n(attachment: trace.png)');
   });
 
+  it('a file shared without text names it', async (t) => {
+    sessionStore.put(new CodeChannelSession({ channelId: 'C_CODE' }));
+    const startRun = t.mock.method(runs, 'startRun', async () => new RunOutcome());
+
+    await send('', { subtype: 'file_share', files: [{ id: 'F123', name: 'trace.png' }] });
+
+    assert.strictEqual(startRun.mock.calls[0].arguments[1], '<@U123>: (attachment: trace.png)');
+  });
+
+  it('an edited message runs no turn', async (t) => {
+    sessionStore.put(new CodeChannelSession({ channelId: 'C_CODE' }));
+    const startRun = t.mock.method(runs, 'startRun', async () => new RunOutcome());
+
+    await send('keep going', { subtype: 'message_changed' });
+
+    assert.strictEqual(startRun.mock.callCount(), 0);
+  });
+
+  it('a file shared by an app runs no turn', async (t) => {
+    sessionStore.put(new CodeChannelSession({ channelId: 'C_CODE' }));
+    const startRun = t.mock.method(runs, 'startRun', async () => new RunOutcome());
+
+    await send('', { subtype: 'file_share', bot_id: 'B123', files: [{ id: 'F123', name: 'trace.png' }] });
+
+    assert.strictEqual(startRun.mock.callCount(), 0);
+  });
+
   it('messages during a turn run together next', async (t) => {
     sessionStore.put(new CodeChannelSession({ channelId: 'C_CODE' }));
     /** @type {string[]} */
