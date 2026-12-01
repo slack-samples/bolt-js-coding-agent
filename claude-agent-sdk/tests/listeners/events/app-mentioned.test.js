@@ -120,6 +120,15 @@ describe('handleAppMentioned', () => {
     assert.ok(lastArgs(client.chat.postMessage).text.includes('Mention me'));
   });
 
+  it('a mention with only a file names it', async (t) => {
+    sessionStore.put(new CodeChannelSession({ channelId: 'C_CODE' }));
+    const startRun = t.mock.method(runs, 'startRun', async () => new RunOutcome());
+
+    await mention('', { files: [{ id: 'F123', name: 'trace.png' }] });
+
+    assert.strictEqual(startRun.mock.calls[0].arguments[1], '<@U123>: (attachment: trace.png)');
+  });
+
   it('a failed turn in a code channel warns top-level', async (t) => {
     sessionStore.put(new CodeChannelSession({ channelId: 'C_CODE' }));
     t.mock.method(runs, 'startRun', async () => {

@@ -11,10 +11,12 @@ import { answerRequest, findSession, runTurn } from '../../agent/index.js';
  * @returns {Promise<void>}
  */
 export async function handleMessage({ client, context, event }) {
-  // Ignore edits, joins, or bot posts.
-  if (event.subtype || ('bot_id' in event && event.bot_id)) return;
+  // Ignore edits, joins, or bot posts, but not shared files.
+  if ((event.subtype && event.subtype !== 'file_share') || ('bot_id' in event && event.bot_id)) return;
   const mention = `<@${context.botUserId}>`;
-  const text = (event.text ?? '').trim();
+  const files = 'files' in event ? (event.files ?? []) : [];
+  let text = (event.text ?? '').trim();
+  if (files.length > 0) text = `${text}\n(attachment: ${files.map((file) => file.name || file.id).join(', ')})`.trim();
   const channelId = event.channel;
   const userId = /** @type {string} */ (context.userId);
 

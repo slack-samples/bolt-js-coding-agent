@@ -51,6 +51,15 @@ describe('handleMessage', () => {
     assert.strictEqual(startRun.mock.callCount(), 0);
   });
 
+  it('a file shared in a code channel runs a turn', async (t) => {
+    sessionStore.put(new CodeChannelSession({ channelId: 'C_CODE' }));
+    const startRun = t.mock.method(runs, 'startRun', async () => new RunOutcome());
+
+    await send('why does this fail?', { subtype: 'file_share', files: [{ id: 'F123', name: 'trace.png' }] });
+
+    assert.strictEqual(startRun.mock.calls[0].arguments[1], '<@U123>: why does this fail?\n(attachment: trace.png)');
+  });
+
   it('messages during a turn run together next', async (t) => {
     sessionStore.put(new CodeChannelSession({ channelId: 'C_CODE' }));
     /** @type {string[]} */
