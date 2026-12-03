@@ -30,6 +30,10 @@ export const MAX_TEXT_CHARS = 100_000;
 
 const TOO_LARGE = `it's over ${MAX_FILE_BYTES / 1024 / 1024} MB`;
 
+// Slack redirects a download it won't serve to the token, most often one without the `files:read` scope.
+const REDIRECTED =
+  'Slack redirected the download, which usually means the app needs reinstalling for the files:read scope';
+
 /** @typedef {'application/pdf' | 'image/gif' | 'image/jpeg' | 'image/png' | 'image/webp'} MediaType */
 
 /** @type {MediaType[]} */
@@ -70,6 +74,7 @@ async function download(token, file) {
   const onSlack = url.protocol === 'https:' && url.hostname === SLACK_FILE_HOST;
   if (!onSlack) throw new Unreadable("it isn't on Slack's file host");
   const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, redirect: 'manual' });
+  if (response.status >= 300 && response.status < 400) throw new Unreadable(REDIRECTED);
   if (response.status !== 200) throw new Unreadable(`downloading it returned HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
   if (bytes.length > MAX_FILE_BYTES) throw new Unreadable(TOO_LARGE);

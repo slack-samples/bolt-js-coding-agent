@@ -202,6 +202,26 @@ async function runAndDeliver(deps, run) {
 }
 
 /**
+ * Start a turn with the messages waiting for it, after reading the files shared with them.
+ * @param {AgentDeps} deps
+ * @param {any[]} history
+ * @param {string} origin
+ * @param {import('./sessions.js').InboxMessage[]} messages
+ * @returns {Promise<RunOutcome>}
+ */
+async function startTurn(deps, history, origin, messages) {
+  const texts = origin ? [origin] : [];
+  /** @type {import('./files.js').SharedMedia[]} */
+  const media = [];
+  for (const message of messages) {
+    const shared = await readFiles(deps.client.token, message.files);
+    texts.push([message.text, shared.text].filter(Boolean).join('\n\n'));
+    media.push(...shared.media);
+  }
+  return runs.startRun(history, texts.join('\n\n'), deps, media);
+}
+
+/**
  * Run turns until the inbox is empty or a turn pauses on an approval.
  * @param {WebClient} client
  * @param {CodeChannelSession} session
@@ -213,24 +233,15 @@ async function runInbox(client, session) {
     session.stopped = false;
     const messages = session.inbox;
     session.inbox = [];
-    /** @type {string[]} */
-    const texts = [];
-    /** @type {import('./files.js').SharedMedia[]} */
-    const media = [];
-    for (const message of messages) {
-      const shared = await readFiles(client.token, message.files);
-      texts.push([message.text, shared.text].filter(Boolean).join('\n\n'));
-      media.push(...shared.media);
-    }
-    let text = texts.join('\n\n');
+    let origin = '';
     if (session.originContext && session.history.length === 0) {
-      text = `This code channel was started from this conversation:\n${session.originContext}\n\n${text}`;
+      origin = `This code channel was started from this conversation:\n${session.originContext}`;
       session.originContext = null;
     }
 
     const deps = new AgentDeps({ client, session });
     const history = session.history;
-    const paused = await runAndDeliver(deps, () => runs.startRun(history, text, deps, media));
+    const paused = await runAndDeliver(deps, () => startTurn(deps, history, origin, messages));
     if (paused) return;
   }
 }

@@ -94,6 +94,29 @@ describe('readFiles', () => {
     assert.strictEqual(fetch.mock.callCount(), 0);
   });
 
+  it('a redirected download is not followed', async (t) => {
+    t.mock.method(
+      globalThis,
+      'fetch',
+      async () => new Response(null, { status: 302, headers: { location: 'https://files-origin.slack.com/' } }),
+    );
+
+    const shared = await readFiles('xoxb-example', [
+      {
+        id: 'F123',
+        name: 'trace.png',
+        mimetype: 'image/png',
+        size: 69,
+        url_private: 'https://files.slack.com/files-pri/T123-F123/trace.png',
+      },
+    ]);
+
+    assert.strictEqual(
+      shared.text,
+      "(trace.png wasn't read: Slack redirected the download, which usually means the app needs reinstalling for the files:read scope)",
+    );
+  });
+
   it('a file that is not text is named as not read', async (t) => {
     t.mock.method(globalThis, 'fetch', async () => new Response(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0xff, 0x00])));
 
