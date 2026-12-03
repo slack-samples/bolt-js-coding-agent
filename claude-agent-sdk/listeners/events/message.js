@@ -29,6 +29,7 @@ export async function handleMessage({ client, context, event }) {
       text: text.replaceAll(mention, '').trim(),
       userId,
       inDm: true,
+      files,
     });
     return;
   }
@@ -37,5 +38,5 @@ export async function handleMessage({ client, context, event }) {
   if (!text || text.includes(mention)) return;
   const session = await findSession(client, channelId);
   if (session === null) return;
-  await runTurn({ client, session, text, userId });
+  await runTurn({ client, session, text, userId, files });
 }

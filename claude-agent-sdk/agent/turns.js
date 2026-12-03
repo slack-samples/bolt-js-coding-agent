@@ -13,10 +13,12 @@ import { WebAPIPlatformError } from '@slack/web-api';
 import { resumeRun, runRequest, startRun } from './agent.js';
 import { PendingApproval, pendingStore } from './approvals.js';
 import { originContext, recentContext, threadContext } from './context.js';
+import { readFiles } from './files.js';
 import { AgentDeps, CodeChannelSession, RequestDeps, sessionStore } from './sessions.js';
 import { clip } from './workspace.js';
 
 /** @typedef {import('@slack/web-api').WebClient} WebClient */
+/** @typedef {import('./files.js').SlackFile} SlackFile */
 /** @typedef {import('./outcome.js').RunOutcome} RunOutcome */
 
 const EXPIRED = ':hourglass: This approval has expired — please ask me again.';
@@ -211,7 +213,16 @@ async function runInbox(client, session) {
     session.stopped = false;
     const messages = session.inbox;
     session.inbox = [];
-    let text = messages.join('\n\n');
+    /** @type {string[]} */
+    const texts = [];
+    /** @type {import('./files.js').SharedMedia[]} */
+    const media = [];
+    for (const message of messages) {
+      const shared = await readFiles(client.token, message.files);
+      texts.push([message.text, shared.text].filter(Boolean).join('\n\n'));
+      media.push(...shared.media);
+    }
+    let text = texts.join('\n\n');
     if (session.originContext && session.history.length === 0) {
       text = `This code channel was started from this conversation:\n${session.originContext}\n\n${text}`;
       session.originContext = null;
@@ -219,7 +230,7 @@ async function runInbox(client, session) {
 
     const deps = new AgentDeps({ client, session });
     const history = session.history;
-    const paused = await runAndDeliver(deps, () => runs.startRun(history, text, deps));
+    const paused = await runAndDeliver(deps, () => runs.startRun(history, text, deps, media));
     if (paused) return;
   }
 }
@@ -229,7 +240,8 @@ async function runInbox(client, session) {
  *
  * A mention in a channel is answered in its thread. A direct message is answered
  * where it was sent. The agent gets the conversation before the request, from
- * the thread or from the direct message, so it can follow along.
+ * the thread or from the direct message, so it can follow along, and the files
+ * shared with the request.
  *
  * @param {Object} args
  * @param {WebClient} args.client
@@ -239,8 +251,9 @@ async function runInbox(client, session) {
  * @param {string} args.text
  * @param {string} args.userId
  * @param {boolean} args.inDm
+ * @param {SlackFile[]} [args.files]
  */
-export async function answerRequest({ client, channelId, messageTs, threadTs, text, userId, inDm }) {
+export async function answerRequest({ client, channelId, messageTs, threadTs, text, userId, inDm, files = [] }) {
   const replyTs = threadTs || (inDm ? null : messageTs);
   if (!text) {
     await client.chat.postMessage({
@@ -258,13 +271,14 @@ export async function answerRequest({ client, channelId, messageTs, threadTs, te
     } else if (inDm) {
       earlier = await recentContext(client, channelId, { beforeTs: messageTs });
     }
-    let prompt = `<@${userId}>: ${text}`;
+    const shared = await readFiles(client.token, files);
+    let prompt = [`<@${userId}>: ${text}`, shared.text].filter(Boolean).join('\n\n');
     if (earlier) {
       prompt = `Earlier in this conversation:\n${earlier}\n\n${prompt}`;
     }
 
     const deps = new RequestDeps({ client, channelId, messageTs, threadTs: replyTs });
-    const reply = await runs.runRequest(prompt, deps);
+    const reply = await runs.runRequest(prompt, deps, shared.media);
     // When the agent created a code channel, the work continues there.
     if (deps.codeChannelId === null) {
       await client.chat.postMessage({
@@ -334,12 +348,13 @@ export async function findSession(client, channelId) {
  *
  * Mentions, plain messages, and slash commands all funnel through here. A
  * message that arrives while a turn runs waits in the session's inbox, and
- * everything waiting runs together as the next turn.
+ * everything waiting runs together as the next turn. The files shared with
+ * each message are read when its turn starts.
  *
- * @param {{ client: WebClient, session: CodeChannelSession, text: string, userId: string }} args
+ * @param {{ client: WebClient, session: CodeChannelSession, text: string, userId: string, files?: SlackFile[] }} args
  */
-export async function runTurn({ client, session, text, userId }) {
-  session.inbox.push(`<@${userId}>: ${text}`);
+export async function runTurn({ client, session, text, userId, files = [] }) {
+  session.inbox.push({ text: `<@${userId}>: ${text}`, files });
   if (session.turnLock.locked) {
     // The running turn takes this message when it finishes.
     return;
