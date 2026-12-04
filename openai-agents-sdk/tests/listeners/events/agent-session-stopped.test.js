@@ -34,7 +34,7 @@ describe('handleAgentSessionStopped', () => {
   }
 
   it('a stop confirms and leaves processing', async () => {
-    const session = new CodeChannelSession({ channelId: 'C_CODE', inbox: ['<@U1>: queued'] });
+    const session = new CodeChannelSession({ channelId: 'C_CODE', inbox: [{ text: '<@U1>: queued', files: [] }] });
     sessionStore.put(session);
 
     await stop();
