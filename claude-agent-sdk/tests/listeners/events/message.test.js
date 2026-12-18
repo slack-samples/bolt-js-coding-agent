@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { SharedMedia } from '../../../agent/files.js';
 import { RunOutcome } from '../../../agent/outcome.js';
 import { CodeChannelSession, sessionStore } from '../../../agent/sessions.js';
 import { runs } from '../../../agent/turns.js';
@@ -53,11 +54,27 @@ describe('handleMessage', () => {
 
   it('a file shared in a code channel runs a turn', async (t) => {
     sessionStore.put(new CodeChannelSession({ channelId: 'C_CODE' }));
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
+    t.mock.method(globalThis, 'fetch', async () => new Response(Buffer.from(png, 'base64')));
     const startRun = t.mock.method(runs, 'startRun', async () => new RunOutcome());
 
-    await send('why does this fail?', { subtype: 'file_share', files: [{ id: 'F123', name: 'trace.png' }] });
+    await send('why does this fail?', {
+      subtype: 'file_share',
+      files: [
+        {
+          id: 'F123',
+          name: 'trace.png',
+          mimetype: 'image/png',
+          size: 69,
+          url_private: 'https://files.slack.com/files-pri/T123-F123/trace.png',
+        },
+      ],
+    });
 
     assert.strictEqual(startRun.mock.calls[0].arguments[1], '<@U123>: why does this fail?\n(attachment: trace.png)');
+    assert.deepStrictEqual(startRun.mock.calls[0].arguments[3], [
+      new SharedMedia({ name: 'trace.png', mediaType: 'image/png', data: png }),
+    ]);
   });
 
   it('a file shared without text names it', async (t) => {
@@ -66,7 +83,10 @@ describe('handleMessage', () => {
 
     await send('', { subtype: 'file_share', files: [{ id: 'F123', name: 'trace.png' }] });
 
-    assert.strictEqual(startRun.mock.calls[0].arguments[1], '<@U123>: (attachment: trace.png)');
+    assert.strictEqual(
+      startRun.mock.calls[0].arguments[1],
+      "<@U123>: (attachment: trace.png)\n\n(trace.png wasn't read: Slack didn't include a link to download it)",
+    );
   });
 
   it('an edited message runs no turn', async (t) => {

@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { SharedMedia } from '../../../agent/files.js';
 import { RunOutcome } from '../../../agent/outcome.js';
 import { CodeChannelSession, sessionStore } from '../../../agent/sessions.js';
 import { createCodeChannel } from '../../../agent/tools/index.js';
@@ -126,7 +127,31 @@ describe('handleAppMentioned', () => {
 
     await mention('', { files: [{ id: 'F123', name: 'trace.png' }] });
 
-    assert.strictEqual(startRun.mock.calls[0].arguments[1], '<@U123>: (attachment: trace.png)');
+    assert.strictEqual(
+      startRun.mock.calls[0].arguments[1],
+      "<@U123>: (attachment: trace.png)\n\n(trace.png wasn't read: Slack didn't include a link to download it)",
+    );
+  });
+
+  it('a mention outside a code channel gives the request its files', async (t) => {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
+    t.mock.method(globalThis, 'fetch', async () => new Response(Buffer.from(png, 'base64')));
+    const file = {
+      id: 'F123',
+      name: 'trace.png',
+      mimetype: 'image/png',
+      size: 69,
+      url_private: 'https://files.slack.com/files-pri/T123-F123/trace.png',
+    };
+
+    const { runRequest } = await mentionInOrigin(t, async () => 'A null pointer.', 'why does this fail?', {
+      files: [file],
+    });
+
+    assert.strictEqual(runRequest.mock.calls[0].arguments[0], '<@U123>: why does this fail?\n(attachment: trace.png)');
+    assert.deepStrictEqual(runRequest.mock.calls[0].arguments[2], [
+      new SharedMedia({ name: 'trace.png', mediaType: 'image/png', data: png }),
+    ]);
   });
 
   it('a failed turn in a code channel warns top-level', async (t) => {

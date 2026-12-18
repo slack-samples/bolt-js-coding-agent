@@ -30,6 +30,7 @@ import {
   writePlan,
 } from './tools/index.js';
 
+/** @typedef {import('./files.js').SharedMedia} SharedMedia */
 /** @typedef {import('./sessions.js').AgentDeps} AgentDeps */
 /** @typedef {import('./sessions.js').RequestDeps} RequestDeps */
 
@@ -144,13 +145,38 @@ export function outOfTurns() {
 }
 
 /**
+ * The input that gives the model a shared image or PDF as it is.
+ * @param {SharedMedia} file
+ * @returns {import('@openai/agents').protocol.InputImage | import('@openai/agents').protocol.InputFile}
+ */
+function mediaInput(file) {
+  const data = `data:${file.mediaType};base64,${file.data}`;
+  if (file.mediaType === 'application/pdf') {
+    return { type: 'input_file', file: data, filename: file.name };
+  }
+  return { type: 'input_image', image: data };
+}
+
+/**
+ * The user message for a run: the text, with any shared images and PDFs before it.
+ * @param {string} text
+ * @param {SharedMedia[]} media
+ * @returns {import('@openai/agents').UserMessageItem}
+ */
+function userMessage(text, media) {
+  if (media.length === 0) return { role: 'user', content: text };
+  return { role: 'user', content: [...media.map(mediaInput), { type: 'input_text', text }] };
+}
+
+/**
  * Reply to a request outside a code channel, or create one for it via the tool.
  * @param {string} prompt
  * @param {RequestDeps} deps
+ * @param {SharedMedia[]} [media] - Images and PDFs shared with the request.
  * @returns {Promise<string | null>}
  */
-export async function runRequest(prompt, deps) {
-  const result = await run(requestAgent, prompt, { context: deps });
+export async function runRequest(prompt, deps, media = []) {
+  const result = await run(requestAgent, [userMessage(prompt, media)], { context: deps });
   return result.finalOutput ?? null;
 }
 
@@ -159,10 +185,11 @@ export async function runRequest(prompt, deps) {
  * @param {any[]} history
  * @param {string} text
  * @param {AgentDeps} deps
+ * @param {SharedMedia[]} [media] - Images and PDFs shared with the turn's messages.
  * @returns {Promise<RunOutcome>}
  */
-export async function startRun(history, text, deps) {
-  const result = await run(agent, [...history, { role: 'user', content: text }], {
+export async function startRun(history, text, deps, media = []) {
+  const result = await run(agent, [...history, userMessage(text, media)], {
     context: deps,
     maxTurns: MAX_TURNS,
     errorHandlers: { maxTurns: outOfTurns },

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { agent, MAX_TURNS, requestAgent, resumeRun, runRequest, startRun } from '../../agent/agent.js';
+import { SharedMedia } from '../../agent/files.js';
 import { AgentDeps, CodeChannelSession, RequestDeps } from '../../agent/sessions.js';
 import { call, FakeModel, say } from '../fake-model.js';
 import { answer, fakeClient } from '../helpers.js';
@@ -164,6 +165,28 @@ describe('runs', () => {
 
     assert.strictEqual(deps.codeChannelId, 'C_NEW');
     assert.strictEqual(model.inputs.length, 1);
+  });
+
+  it('shared images and PDFs reach the model', async (t) => {
+    const session = new CodeChannelSession({ channelId: 'C_CODE', workdir: tmp });
+    const deps = new AgentDeps({ client, session });
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
+    const pdf =
+      'JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBvYmo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlwZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNzIgNzJdPj5lbmRvYmoKdHJhaWxlcjw8L1Jvb3QgMSAwIFI+PgolJUVPRgo=';
+    const model = await scripted(t, agent, () => say('A failing test.'));
+
+    const outcome = await startRun([], '<@U123>: why does this fail?', deps, [
+      new SharedMedia({ name: 'trace.png', mediaType: 'image/png', data: png }),
+      new SharedMedia({ name: 'design.pdf', mediaType: 'application/pdf', data: pdf }),
+    ]);
+
+    assert.strictEqual(outcome.finalOutput, 'A failing test.');
+    const blocks = model.inputs[0].flatMap((/** @type {any} */ message) =>
+      Array.isArray(message.content) ? message.content : [],
+    );
+    assert.ok(blocks.some((block) => block.type === 'image' && block.source.data === png));
+    assert.ok(blocks.some((block) => block.type === 'document' && block.source.data === pdf));
+    assert.ok(blocks.some((block) => block.type === 'text' && block.text.includes('why does this fail?')));
   });
 
   it('file tools work without approval', async (t) => {

@@ -20,7 +20,7 @@ export async function handleAppMentioned({ client, context, event }) {
 
   const session = await findSession(client, channelId);
   if (session !== null) {
-    await runTurn({ client, session, text, userId });
+    await runTurn({ client, session, text, userId, files });
     return;
   }
 
@@ -32,5 +32,6 @@ export async function handleAppMentioned({ client, context, event }) {
     text,
     userId,
     inDm: false,
+    files,
   });
 }
