@@ -33,6 +33,8 @@ import {
 
 /** @typedef {import('@anthropic-ai/claude-agent-sdk').Options} Options */
 /** @typedef {import('@anthropic-ai/claude-agent-sdk').SDKResultMessage} SDKResultMessage */
+/** @typedef {import('@anthropic-ai/claude-agent-sdk').SDKUserMessage} SDKUserMessage */
+/** @typedef {import('./files.js').SharedMedia} SharedMedia */
 /** @typedef {import('./sessions.js').AgentDeps} AgentDeps */
 /** @typedef {import('./sessions.js').RequestDeps} RequestDeps */
 
@@ -147,12 +149,43 @@ function codingOptions(deps, history, { approval, unanswered } = {}) {
 }
 
 /**
+ * The block that gives the model a shared image or PDF as it is.
+ * @param {SharedMedia} file
+ * @returns {Exclude<SDKUserMessage['message']['content'], string>[number]}
+ */
+function mediaBlock(file) {
+  if (file.mediaType === 'application/pdf') {
+    return {
+      type: 'document',
+      source: { type: 'base64', media_type: file.mediaType, data: file.data },
+      title: file.name,
+    };
+  }
+  return { type: 'image', source: { type: 'base64', media_type: file.mediaType, data: file.data } };
+}
+
+/**
+ * A run's prompt: the text alone, or a user message with the shared images and PDFs before it.
+ * @param {string} text
+ * @param {SharedMedia[]} media
+ * @returns {string | SDKUserMessage}
+ */
+function prompted(text, media) {
+  if (media.length === 0) return text;
+  return {
+    type: 'user',
+    message: { role: 'user', content: [...media.map(mediaBlock), { type: 'text', text }] },
+    parent_tool_use_id: null,
+  };
+}
+
+/**
  * Run the agent once and return its result.
  *
  * Without a prompt, the run resumes the session's deferred command. The CLI
- * reads its input until the result, so the prompt stays open with nothing to send.
+ * reads its input until the result, so the input stays open after its message.
  * @param {Options} options
- * @param {string | null} prompt
+ * @param {string | SDKUserMessage | null} prompt
  * @returns {Promise<SDKResultMessage>}
  */
 async function runOnce(options, prompt) {
@@ -161,17 +194,13 @@ async function runOnce(options, prompt) {
   const released = new Promise((resolve) => {
     release = () => resolve(undefined);
   });
-  /** @type {AsyncIterable<import('@anthropic-ai/claude-agent-sdk').SDKUserMessage>} */
-  const nothing = {
-    [Symbol.asyncIterator]: () => ({
-      next: async () => {
-        await released;
-        return { done: true, value: undefined };
-      },
-    }),
-  };
+  /** @type {AsyncIterable<SDKUserMessage>} */
+  const input = (async function* () {
+    if (prompt !== null && typeof prompt !== 'string') yield prompt;
+    await released;
+  })();
   try {
-    for await (const message of sdk.query({ prompt: prompt ?? nothing, options })) {
+    for await (const message of sdk.query({ prompt: typeof prompt === 'string' ? prompt : input, options })) {
       if (message.type !== 'result') continue;
       // Closing out a dropped pause ends that old turn first, with its own result.
       if (INTERRUPTED.includes(message.terminal_reason ?? '')) continue;
@@ -230,9 +259,10 @@ export function settle(history, result) {
  * Reply to a request outside a code channel, or create one for it via the tool.
  * @param {string} prompt
  * @param {RequestDeps} deps
+ * @param {SharedMedia[]} [media] - Images and PDFs shared with the request.
  * @returns {Promise<string | null>}
  */
-export async function runRequest(prompt, deps) {
+export async function runRequest(prompt, deps, media = []) {
   const result = await runOnce(
     {
       ...requestAgent,
@@ -240,7 +270,7 @@ export async function runRequest(prompt, deps) {
       // End the request once a code channel exists, since the work continues there.
       hooks: { PostToolUse: endOnce(() => deps.codeChannelId !== null) },
     },
-    prompt,
+    prompted(prompt, media),
   );
   raiseIfFailed(result);
   return result.subtype === 'success' ? result.result : null;
@@ -251,13 +281,14 @@ export async function runRequest(prompt, deps) {
  * @param {SDKResultMessage[]} history
  * @param {string} text
  * @param {AgentDeps} deps
+ * @param {SharedMedia[]} [media] - Images and PDFs shared with the turn's messages.
  * @returns {Promise<RunOutcome>}
  */
-export async function startRun(history, text, deps) {
+export async function startRun(history, text, deps, media = []) {
   // A paused run that was stopped or replaced left its command waiting.
   const last = history.at(-1);
   const waiting = last?.subtype === 'success' ? last.deferred_tool_use : undefined;
-  const result = await runOnce(codingOptions(deps, history, { unanswered: waiting?.id }), text);
+  const result = await runOnce(codingOptions(deps, history, { unanswered: waiting?.id }), prompted(text, media));
   return settle(history, result);
 }
 

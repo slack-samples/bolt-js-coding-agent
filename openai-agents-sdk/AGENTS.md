@@ -22,7 +22,7 @@ Slack skills are pre-installed in `.agents/skills` (and `.claude/skills` for Cla
 
 **Stopping** sets `session.stopped`, and so does archiving the channel from Slack. Every code channel tool lists the `sessionStopped` tool input guardrail (`agent/guardrails.js`), which skips the call and tells the model to wrap up, and the turn posts nothing when it finishes.
 
-**Conversation history** comes from `result.history` and is stored on the `CodeChannelSession` (`agent/sessions.js`), keyed by code channel. Follow-up turns pass `[...session.history, { role: 'user', content: text }]`.
+**Conversation history** comes from `result.history` and is stored on the `CodeChannelSession` (`agent/sessions.js`), keyed by code channel. Follow-up turns pass `[...session.history, { role: 'user', content: text }]`. Shared images and PDFs make that message's content a list, with an `input_image` or `input_file` data URL for each before the `input_text`.
 
 **Command approvals.** `runCommandNeedsApproval` in `agent/guardrails.js` wraps `commandNeedsApproval()` from `agent/approvals.js` in the SDK's `needsApproval` hook for `run_command`. A paused run is a `PausedRun` (the `RunState` and its `RunToolApprovalItem`), parked in `pendingStore` with the ts of its Approve/Deny message, so a click only resumes the run its buttons were posted for. A newer message in the channel retires a pending approval, so a late click can't resume an older run over it.
 
