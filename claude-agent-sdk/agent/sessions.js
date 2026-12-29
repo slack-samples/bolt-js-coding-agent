@@ -13,6 +13,11 @@
 
 import fs from 'node:fs';
 
+/**
+ * A message waiting for the next turn: its text, starting with who sent it, and the files shared with it.
+ * @typedef {{ text: string, files: import('./files.js').SlackFile[] }} InboxMessage
+ */
+
 /** One turn at a time per channel: each `run` waits for the ones before it to finish. */
 export class TurnLock {
   /** @type {Promise<void>} */
@@ -57,7 +62,7 @@ export class CodeChannelSession {
    * @param {string | null} [fields.originMessageTs]
    * @param {string | null} [fields.originContext]
    * @param {string | null} [fields.workdir]
-   * @param {string[]} [fields.inbox]
+   * @param {InboxMessage[]} [fields.inbox]
    * @param {boolean} [fields.stopped]
    */
   constructor({
@@ -86,7 +91,7 @@ export class CodeChannelSession {
     this.planCanvasId = null;
     /** @type {any[]} */
     this.history = [];
-    // Messages waiting for the next turn, each starting with who sent it.
+    // Messages waiting for the next turn.
     this.inbox = inbox;
     // Set by the native stop button, or when the session is discarded. Checked
     // before posting and before every tool call so a stopped session goes quiet;

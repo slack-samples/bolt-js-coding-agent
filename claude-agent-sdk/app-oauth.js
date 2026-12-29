@@ -18,6 +18,7 @@ const app = new App({
     'channels:read',
     'chat:write',
     'code_channels:manage',
+    'files:read',
     'groups:history',
     'groups:read',
     'im:history',
